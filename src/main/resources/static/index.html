@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Garage Manager</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; background: #f0f2f5; padding: 20px; }
+        h1 { text-align: center; margin-bottom: 24px; color: #333; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+        .card { background: white; border-radius: 10px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .card h2 { font-size: 16px; color: #555; margin-bottom: 14px; border-bottom: 2px solid #f0f2f5; padding-bottom: 8px; }
+        input, select { width: 100%; padding: 8px 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+        button { width: 100%; padding: 9px; background: #4a90e2; color: white; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; }
+        button:hover { background: #357abd; }
+        .result { margin-top: 12px; background: #f8f9fa; border-radius: 6px; padding: 10px; font-size: 13px; max-height: 200px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+        .result.error { background: #fff0f0; color: #c0392b; }
+        .result.success { background: #f0fff4; color: #27ae60; }
+        #truckFields, #motoFields { display: none; }
+        .profit-box { font-size: 28px; font-weight: bold; color: #27ae60; text-align: center; margin-top: 10px; }
+    </style>
+</head>
+<body>
+<h1>🚗 Garage Manager</h1>
+<div class="grid">
+
+    <!-- INSERT VEHICLE -->
+    <div class="card">
+        <h2>➕ Insert Vehicle</h2>
+        <select id="insertType" onchange="toggleExtraFields()">
+            <option value="">-- Select Type --</option>
+            <option value="CAR">CAR</option>
+            <option value="TRUCK">TRUCK</option>
+            <option value="MOTORCYCLE">MOTORCYCLE</option>
+        </select>
+        <input id="insertPlate" placeholder="License Plate (e.g. ABC-123)"/>
+        <input id="insertDesc" placeholder="Description (e.g. Honda Civic)"/>
+        <input id="insertYear" type="number" placeholder="Year (e.g. 2020)"/>
+        <div id="truckFields">
+            <input id="insertWeight" type="number" placeholder="Weight Limit (kg)"/>
+        </div>
+        <div id="motoFields">
+            <select id="insertExtraSeat">
+                <option value="false">No Extra Seat</option>
+                <option value="true">Has Extra Seat</option>
+            </select>
+        </div>
+        <button onclick="insertVehicle()">Insert</button>
+        <div id="insertResult" class="result" style="display:none"></div>
+    </div>
+
+    <!-- UPDATE STATUS -->
+    <div class="card">
+        <h2>🔄 Update Status</h2>
+        <input id="statusPlate" placeholder="License Plate"/>
+        <select id="statusValue">
+            <option value="NEW">NEW</option>
+            <option value="IN_PROCESS">IN_PROCESS</option>
+            <option value="FIXED">FIXED</option>
+            <option value="RELEASED">RELEASED</option>
+        </select>
+        <button onclick="updateStatus()">Update Status</button>
+        <div id="statusResult" class="result" style="display:none"></div>
+    </div>
+
+    <!-- GET BY PLATE -->
+    <div class="card">
+        <h2>🔍 Get Vehicle by Plate</h2>
+        <input id="getPlate" placeholder="License Plate"/>
+        <button onclick="getByPlate()">Search</button>
+        <div id="getPlateResult" class="result" style="display:none"></div>
+    </div>
+
+    <!-- GET BY STATUS -->
+    <div class="card">
+        <h2>📋 Get Vehicles by Status</h2>
+        <select id="filterStatus">
+            <option value="NEW">NEW</option>
+            <option value="IN_PROCESS">IN_PROCESS</option>
+            <option value="FIXED">FIXED</option>
+        </select>
+        <button onclick="getByStatus()">Get List</button>
+        <div id="getStatusResult" class="result" style="display:none"></div>
+    </div>
+
+    <!-- SEARCH BY KEYWORD -->
+    <div class="card">
+        <h2>🔎 Search by Keyword</h2>
+        <input id="keyword" placeholder="e.g. Honda"/>
+        <button onclick="searchByKeyword()">Search</button>
+        <div id="keywordResult" class="result" style="display:none"></div>
+    </div>
+
+    <!-- SORTED BY YEAR -->
+    <div class="card">
+        <h2>📅 Vehicles Sorted by Year</h2>
+        <button onclick="getSortedByYear()">Get Sorted List</button>
+        <div id="sortedResult" class="result" style="display:none"></div>
+    </div>
+
+    <!-- TOTAL PROFIT -->
+    <div class="card">
+        <h2>💰 Total Profit (Released Vehicles)</h2>
+        <button onclick="getTotalProfit()">Get Total Profit</button>
+        <div id="profitResult" class="profit-box" style="display:none"></div>
+    </div>
+
+</div>
+
+<script>
+    const BASE = 'http://localhost:8080/api/vehicles';
+
+    function toggleExtraFields() {
+        const type = document.getElementById('insertType').value;
+        document.getElementById('truckFields').style.display = type === 'TRUCK' ? 'block' : 'none';
+        document.getElementById('motoFields').style.display = type === 'MOTORCYCLE' ? 'block' : 'none';
+    }
+
+    function show(id, text, isError) {
+        const el = document.getElementById(id);
+        el.style.display = 'block';
+        el.className = 'result ' + (isError ? 'error' : 'success');
+        el.textContent = typeof text === 'object' ? JSON.stringify(text, null, 2) : text;
+    }
+
+    async function handleResponse(res) {
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+            const message = data?.message || `Error ${res.status}: ${res.statusText}`;
+            throw new Error(message);
+        }
+        return data;
+    }
+
+    async function insertVehicle() {
+        const type = document.getElementById('insertType').value;
+        if (!type) { show('insertResult', 'Please select a vehicle type.', true); return; }
+        const body = {
+            type,
+            licensePlate: document.getElementById('insertPlate').value,
+            description: document.getElementById('insertDesc').value,
+            year: parseInt(document.getElementById('insertYear').value),
+        };
+        if (type === 'TRUCK') body.weightLimit = parseFloat(document.getElementById('insertWeight').value);
+        if (type === 'MOTORCYCLE') body.extraSeat = document.getElementById('insertExtraSeat').value === 'true';
+
+        try {
+            const res = await fetch(BASE, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+            const text = await res.text();
+            if (!res.ok) throw new Error(JSON.parse(text)?.message || text);
+            show('insertResult', text, false);
+        } catch (e) { show('insertResult', e.message, true); }
+    }
+
+    async function updateStatus() {
+        const plate = document.getElementById('statusPlate').value;
+        const status = document.getElementById('statusValue').value;
+        try {
+            const res = await fetch(`${BASE}/${plate}/status?status=${status}`, { method: 'PUT' });
+            const text = await res.text();
+            if (!res.ok) throw new Error(JSON.parse(text)?.message || text);
+            show('statusResult', text, false);
+        } catch (e) { show('statusResult', e.message, true); }
+    }
+
+    async function getByPlate() {
+        const plate = document.getElementById('getPlate').value;
+        try {
+            const data = await handleResponse(await fetch(`${BASE}/${plate}`));
+            show('getPlateResult', data, false);
+        } catch (e) { show('getPlateResult', e.message, true); }
+    }
+
+    async function getByStatus() {
+        const status = document.getElementById('filterStatus').value;
+        try {
+            const data = await handleResponse(await fetch(`${BASE}/status/${status}`));
+            show('getStatusResult', data, false);
+        } catch (e) { show('getStatusResult', e.message, true); }
+    }
+
+    async function searchByKeyword() {
+        const keyword = document.getElementById('keyword').value;
+        try {
+            const data = await handleResponse(await fetch(`${BASE}/search?keyword=${encodeURIComponent(keyword)}`));
+            show('keywordResult', data, false);
+        } catch (e) { show('keywordResult', e.message, true); }
+    }
+
+    async function getSortedByYear() {
+        try {
+            const data = await handleResponse(await fetch(`${BASE}/sorted/year`));
+            show('sortedResult', data, false);
+        } catch (e) { show('sortedResult', e.message, true); }
+    }
+
+    async function getTotalProfit() {
+        const el = document.getElementById('profitResult');
+        try {
+            const data = await handleResponse(await fetch(`${BASE}/profit`));
+            el.style.display = 'block';
+            el.textContent = `$${data.toFixed(2)}`;
+            el.className = 'profit-box';
+        } catch (e) {
+            el.style.display = 'block';
+            el.textContent = e.message;
+            el.className = 'result error';
+        }
+    }
+</script>
+</body>
+</html>
+
